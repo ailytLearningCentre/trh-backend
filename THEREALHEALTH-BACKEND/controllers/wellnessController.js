@@ -1,4 +1,5 @@
 const Purchase = require('../models/WellnessPurchase');
+const AssignedWellnessPlan = require('../models/AssignedWellnessPlan');
 const User = require('../models/User');
 const family = require('../services/familyMemberService');
 const { catalog, selection } = require('../services/wellnessCatalogService');
@@ -109,4 +110,63 @@ const list = handle(async (req, res) => {
   const records = await Purchase.find({ userId: req.wellnessUserId, ...family.scope(member.id) }).sort({ createdAt: -1 }).limit(10);
   res.json({ success: true, purchases: records.map(publicPurchase) });
 });
-module.exports = { owner, getCatalog, create, verify, get, list };
+const myPlan = handle(async (req, res) => {
+  const member = await family.resolve(
+    req.accountUser,
+    req.query.familyMemberId,
+    { allowArchived: true }
+  );
+
+  const purchase = await Purchase.findOne({
+    userId: req.wellnessUserId,
+    ...family.scope(member.id),
+    status: 'active',
+  }).sort({ activatedAt: -1, createdAt: -1 });
+
+  if (!purchase) {
+    return res.json({
+      success: true,
+      hasAccess: false,
+      planStatus: 'locked',
+      plan: null,
+    });
+  }
+
+  const plan = await AssignedWellnessPlan.findOne({
+    userId: req.wellnessUserId,
+    familyMemberId: member.id,
+    purchaseId: purchase._id,
+    status: 'active',
+  });
+
+  if (!plan) {
+    return res.json({
+      success: true,
+      hasAccess: false,
+      planStatus: 'awaiting_assignment',
+      plan: null,
+    });
+  }
+
+  return res.json({
+    success: true,
+    hasAccess: true,
+    planStatus: 'active',
+    plan: {
+      id: String(plan._id),
+      purchaseId: String(plan.purchaseId),
+      programId: plan.programId,
+      programName: plan.programName,
+      startDate: plan.startDate,
+      endDate: plan.endDate,
+      duration: plan.duration,
+      currentWeek: plan.currentWeek,
+      weeks: plan.weeks,
+      recipes: plan.recipes,
+      instructions: plan.instructions,
+      progress: plan.progress,
+      appointments: plan.appointments,
+    },
+  });
+});
+module.exports = { owner, getCatalog, create, verify, get, list, myPlan };

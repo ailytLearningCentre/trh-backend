@@ -30,4 +30,15 @@ module.exports = { credentials, signatureValid, matches,
   createOrder: purchase => request('/orders', { amount: purchase.amountMinor, currency: purchase.currency, receipt: String(purchase._id), partial_payment: false }),
   fetchPayment: id => request(`/payments/${encodeURIComponent(id)}`),
   orderPayments: id => request(`/orders/${encodeURIComponent(id)}/payments`),
+  createQrCode: purchase => request('/payments/qr_codes', {
+    type: 'upi_qr',
+    usage: 'single_use',
+    fixed_amount: true,
+    payment_amount: purchase.amountMinor,
+    name: 'TRH Wellness Payment',
+    description: `TRH Wellness Plan - ${purchase._id}`,
+    notes: {
+      purchaseId: String(purchase._id),
+    },
+  }),
 };

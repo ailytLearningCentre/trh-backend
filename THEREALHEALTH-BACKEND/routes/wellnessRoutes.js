@@ -3,6 +3,7 @@ const { authenticateUser } = require('../middlewares/authMiddleware');
 const c = require('../controllers/wellnessController');
 router.use(authenticateUser, c.owner);
 router.get('/catalog', c.getCatalog);
+router.get('/my-plan', c.myPlan);
 router.post('/purchases', c.create);
 router.get('/purchases', c.list);
 router.get('/purchases/:id', c.get);
