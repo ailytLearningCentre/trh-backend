@@ -1,3 +1,5 @@
 // Placeholder content for .gitignore
 
 .env 
+node_modules/
+trh-backend/

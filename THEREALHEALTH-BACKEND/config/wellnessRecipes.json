@@ -1,0 +1,46 @@
+[
+  {
+    "id": "vegetable-khichdi",
+    "name": "Vegetable Khichdi",
+    "image": "assets/images/recipe_vegetable_khichdi.png",
+    "description": "Rice, lentils and vegetables cooked together in one pot.",
+    "prepTime": "10 mins",
+    "calories": 320,
+    "serving": "1 bowl",
+    "ingredients": ["¼ cup rice", "¼ cup split moong dal", "½ cup diced carrots and peas", "½ tsp cumin", "2 cups water"],
+    "steps": ["Rinse the rice and dal.", "Add all ingredients to a pot and bring to a boil.", "Cover and simmer until the rice and dal are soft."]
+  },
+  {
+    "id": "oats-berries",
+    "name": "Oats and Berry Bowl",
+    "image": "assets/images/recipe_oats_berries.png",
+    "description": "Creamy oats topped with berries and chopped walnuts.",
+    "prepTime": "5 mins",
+    "calories": 300,
+    "serving": "1 bowl",
+    "ingredients": ["½ cup rolled oats", "¾ cup milk", "½ cup mixed berries", "1 tbsp chopped walnuts"],
+    "steps": ["Simmer the oats in milk, stirring until soft.", "Spoon into a bowl and top with the berries and walnuts."]
+  },
+  {
+    "id": "moong-dal-soup",
+    "name": "Moong Dal Soup",
+    "image": "assets/images/recipe_moong_dal_soup.png",
+    "description": "A warm lentil soup with ginger and lemon.",
+    "prepTime": "10 mins",
+    "calories": 190,
+    "serving": "1 bowl",
+    "ingredients": ["¼ cup split moong dal", "1 tsp grated ginger", "1½ cups water", "1 tsp lemon juice"],
+    "steps": ["Rinse the dal, then simmer it with the ginger and water until tender.", "Mash lightly with a spoon and stir in lemon juice before serving."]
+  },
+  {
+    "id": "cucumber-green-smoothie",
+    "name": "Cucumber Green Smoothie",
+    "image": "assets/images/recipe_detox_green_drink.png",
+    "description": "A blended cucumber and apple drink with fresh mint.",
+    "prepTime": "8 mins",
+    "calories": 110,
+    "serving": "1 glass",
+    "ingredients": ["½ cucumber", "1 small apple", "5 mint leaves", "½ cup chilled water"],
+    "steps": ["Wash and chop the cucumber and apple.", "Blend everything until smooth and serve chilled."]
+  }
+]

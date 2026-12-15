@@ -1,9 +1,13 @@
+const { randomUUID } = require("node:crypto");
 const User = require("../models/User");
 const Appointment = require("../models/Appointment");
 const Consultation = require("../models/Consultation");
 const DoctorAvailability = require("../models/DoctorAvailability");
 const DoctorNotification = require("../models/DoctorNotification");
 const DoctorRequest = require("../models/DoctorRequest");
+
+const USER_ROLES = ["user", "doctor", "admin"];
+const DUPLICATE_EMAIL_MESSAGE = "A user with this email already exists.";
 
 const BLOCKED_STATUSES = ["pending", "confirmed", "approved", "completed"];
 const ALLOWED_STATUSES = [
@@ -101,35 +105,46 @@ exports.getStats = async (_req, res) => {
 exports.createUser = async (req, res) => {
   try {
     const {
-      _id,
-      name,
       age,
       weight,
       height,
       alternativePhoneNumber,
+      phone,
       role,
       profileImage,
       defaultWorkingDays,
       defaultWorkingHours,
       isActive,
-    } = req.body;
+    } = req.body || {};
+    const name = typeof req.body?.name === "string" ? req.body.name.trim() : "";
+    const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
 
-    if (!_id || !name) {
-      return res.status(400).json({ message: "Phone and name are required" });
+    if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ message: "Name and a valid email are required." });
     }
 
-    if (await User.findById(_id)) {
-      return res.status(400).json({ message: "User already exists" });
+    if (!USER_ROLES.includes(role)) {
+      return res.status(400).json({ message: "Role must be user, doctor, or admin." });
+    }
+
+    if (phone != null && typeof phone !== "string") {
+      return res.status(400).json({ message: "Phone number must be text." });
+    }
+
+    if (await User.exists({ email })) {
+      return res.status(409).json({ message: DUPLICATE_EMAIL_MESSAGE });
     }
 
     const user = await User.create({
-      _id,
+      _id: `account:${randomUUID()}`,
       name,
+      email,
+      contactPhoneNumber: phone?.trim() || undefined,
       age,
       weight,
       height: { value: height },
       alternativePhoneNumber,
-      role: role || "user",
+      role,
       profileImage: profileImage || "",
       defaultWorkingDays,
       defaultWorkingHours,
@@ -138,7 +153,10 @@ exports.createUser = async (req, res) => {
 
     return res.status(201).json({ message: "User created", user });
   } catch (error) {
-    return res.status(500).json({ message: "Error creating user", error: error.message });
+    if (error.code === 11000 && error.keyPattern?.email) {
+      return res.status(409).json({ message: DUPLICATE_EMAIL_MESSAGE });
+    }
+    return res.status(500).json({ message: "Error creating user" });
   }
 };
 

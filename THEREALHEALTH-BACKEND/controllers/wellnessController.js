@@ -1,4 +1,14 @@
 const Purchase = require('../models/WellnessPurchase');
+const AssignedWellnessPlan = require('../models/AssignedWellnessPlan');
+const Appointment = require('../models/Appointment');
+const recipes = require('../config/wellnessRecipes.json');
+// New clinical catalog entries stay private unless explicitly approved here.
+const previewIds = require('../config/wellnessPreview.json');
+const previewRecipes = [...new Set(previewIds)]
+  .map(id => recipes.find(recipe => recipe.id === id))
+  .filter(Boolean).slice(0, 10)
+  .map(({ id, name, image, description, prepTime, serving, calories, ingredients, steps }) =>
+    ({ id, name, image, description, prepTime, serving, calories, ingredients, steps }));
 const User = require('../models/User');
 const family = require('../services/familyMemberService');
 const { catalog, selection } = require('../services/wellnessCatalogService');
@@ -109,4 +119,106 @@ const list = handle(async (req, res) => {
   const records = await Purchase.find({ userId: req.wellnessUserId, ...family.scope(member.id) }).sort({ createdAt: -1 }).limit(10);
   res.json({ success: true, purchases: records.map(publicPurchase) });
 });
-module.exports = { owner, getCatalog, create, verify, get, list };
+const myPlan = handle(async (req, res) => {
+  const member = await family.resolve(
+    req.accountUser,
+    req.query.familyMemberId,
+    { allowArchived: true }
+  );
+
+  const purchases = await Purchase.find({
+    userId: req.wellnessUserId,
+    ...family.scope(member.id),
+    status: 'active',
+  }).sort({ activatedAt: -1, createdAt: -1 });
+
+  if (!purchases.length) {
+    const pending = await Purchase.findOne({
+      userId: req.wellnessUserId,
+      ...family.scope(member.id),
+      status: 'pending',
+      orderId: { $exists: true, $ne: '' },
+    }).sort({ createdAt: -1 });
+    return res.json({
+      success: true,
+      hasAccess: false,
+      planStatus: pending ? 'payment_pending' : 'locked',
+      ...(pending ? { pendingPurchase: publicPurchase(pending) } : {}),
+      plan: null,
+    });
+  }
+
+  const plan = await AssignedWellnessPlan.findOne({
+    userId: req.wellnessUserId,
+    ...family.scope(member.id),
+    purchaseId: { $in: purchases.map(p => p._id) },
+    status: 'active',
+    $or: [{ endDate: { $gte: new Date() } }, { endDate: null }],
+  }).sort({ assignedAt: -1 });
+
+  if (!plan) {
+    return res.json({
+      success: true,
+      hasAccess: false,
+      planStatus: 'awaiting_assignment',
+      plan: null,
+      purchaseId: String(purchases[0]._id),
+    });
+  }
+
+  const [doctor, appointments] = await Promise.all([
+    plan.assignedBy ? User.findById(plan.assignedBy).select('name role') : null,
+    Appointment.find({
+      userId: req.wellnessUserId,
+      ...family.scope(member.id),
+      purchaseId: plan.purchaseId,
+    }).select('date timeSlot doctorName status mode').sort({ date: 1, timeSlot: 1 }),
+  ]);
+  const currentWeek = plan.startDate && plan.weeks[0]?.startDate
+    ? Math.max(1, Math.min(plan.weeks.length || 1, Math.floor(
+      (Date.now() - plan.startDate.getTime()) / (7 * 86400000)
+    ) + 1))
+    : plan.currentWeek;
+  return res.json({
+    success: true,
+    hasAccess: true,
+    planStatus: 'active',
+    plan: {
+      id: String(plan._id),
+      purchaseId: String(plan.purchaseId),
+      programId: plan.programId,
+      programName: plan.programName,
+      startDate: plan.startDate,
+      endDate: plan.endDate,
+      duration: plan.duration,
+      currentWeek,
+      doctorName: doctor?.name,
+      doctorRole: doctor?.role,
+      healthConcern: plan.healthConcern,
+      personalisedGoal: plan.personalisedGoal,
+      doctorNotes: plan.doctorNotes,
+      planInstructions: plan.planInstructions,
+      precautions: plan.precautions,
+      followUpNotes: plan.followUpNotes,
+      lifestyleGuidance: plan.lifestyleGuidance,
+      weeks: plan.weeks,
+      recipes: plan.recipes,
+      instructions: plan.instructions,
+      progress: plan.progress,
+      appointments: appointments.length ? appointments : plan.appointments,
+    },
+  });
+});
+const dailyRecipes = handle(async (req, res) => {
+  const date = req.query.date;
+  const timestamp = typeof date === 'string' ? Date.parse(date) : NaN;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(timestamp) ||
+      new Date(timestamp).toISOString().slice(0, 10) !== date) {
+    fail(400, 'Choose a valid recipe date.');
+  }
+  const count = previewRecipes.length;
+  const offset = count ? ((timestamp / 86400000) % count + count) % count : 0;
+  const rotated = [...previewRecipes.slice(offset), ...previewRecipes.slice(0, offset)];
+  res.json({ success: true, recipes: req.query.preview === 'true' ? rotated : rotated.slice(0, 3) });
+});
+module.exports = { owner, getCatalog, create, verify, get, list, myPlan, dailyRecipes };
