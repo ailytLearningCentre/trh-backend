@@ -108,9 +108,7 @@ const googleLogin = async (req, res) => {
   }
 
   try {
-    const existingUser = await User.findOne({
-      $or: [{ googleId }, { email }],
-    });
+    let existingUser = (await User.findOne({ googleId })) || (await User.findOne({ email }));
 
     if (!existingUser) {
       const token = createGoogleRegistrationToken({ googleId, email });
@@ -134,23 +132,22 @@ const googleLogin = async (req, res) => {
       });
     }
 
-    let userChanged = false;
-
     if (!existingUser.googleId) {
-      existingUser.googleId = googleId;
-      userChanged = true;
-    }
-
-    if (!existingUser.email) {
+      // Only the first verified Google subject can claim an unlinked record.
+      existingUser = await User.findOneAndUpdate(
+        { _id: existingUser._id, email, googleId: { $in: [null, "", googleId] } },
+        { $set: { googleId } },
+        { new: true }
+      );
+      if (!existingUser) {
+        return res.status(409).json({ message: "Google account link changed. Please sign in again." });
+      }
+    } else if (!existingUser.email) {
       existingUser.email = email;
-      userChanged = true;
-    }
-
-    if (userChanged) {
       await existingUser.save();
     }
 
-    const role = String(existingUser.role || "user").toLowerCase();
+    const role = String(existingUser.role || "user").trim().toLowerCase();
     const phone = String(existingUser._id);
     const token = createToken({ phone, googleId, role });
 
@@ -163,6 +160,9 @@ const googleLogin = async (req, res) => {
       name: existingUser.name || name,
     });
   } catch (error) {
+    if (error.code === 11000) {
+      return res.status(409).json({ message: "This Google account or email is already linked." });
+    }
     console.error("Error during Google login:", error.message);
     return res.status(500).json({
       message: "Error signing in with Google",

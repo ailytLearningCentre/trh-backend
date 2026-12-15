@@ -1,3 +1,4 @@
+const { createHmac } = require("node:crypto");
 const Appointment = require("../models/Appointment");
 const User = require("../models/User");
 const family = require('../services/familyMemberService');
@@ -5,6 +6,17 @@ const WellnessPurchase = require('../models/WellnessPurchase');
 const DoctorAvailability = require("../models/DoctorAvailability");
 
 const BLOCKED_STATUSES = ["pending", "confirmed", "approved", "completed"];
+const debugAvailability = process.env.DEBUG_APPOINTMENT_AVAILABILITY === "1";
+
+function logAvailability(event, date, timeSlot, details) {
+  console.info("[appointment availability]", JSON.stringify({
+    event,
+    date: typeof date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : "[invalid date]",
+    timeSlot: typeof timeSlot === "string" && /^\d{1,2}:\d{2} [AP]M - \d{1,2}:\d{2} [AP]M$/.test(timeSlot)
+      ? timeSlot : "[invalid slot]",
+    ...details,
+  }));
+}
 
 const getTokenUserId = (req) => req.user?.phone || req.user?._id || req.user?.id;
 
@@ -28,6 +40,13 @@ async function getAvailableDoctorsForSlot(date, timeSlot) {
   const doctors = await getActiveDoctors();
   const dayName = weekdayName(date);
 
+  if (debugAvailability) {
+    logAvailability("slot-start", date, timeSlot, {
+      activeDoctors: doctors.length,
+      dayName,
+      ...(dayName ? {} : { reason: "invalid date" }),
+    });
+  }
   if (!dayName) return [];
 
   const doctorIds = doctors.map((doctor) => doctor._id.toString());
@@ -57,16 +76,57 @@ async function getAvailableDoctorsForSlot(date, timeSlot) {
       ? doctor.defaultWorkingDays
       : [];
 
-    if (workingDays.length > 0 && !workingDays.includes(dayName)) return false;
-
     const exception = availabilityMap.get(doctorId);
-    if (exception?.allDayUnavailable) return false;
-    if (exception?.unavailableSlots?.includes(timeSlot)) return false;
-    if (bookedDoctorIds.has(doctorId)) return false;
+    let excludedReason = null;
+    if (workingDays.length > 0 && !workingDays.includes(dayName)) {
+      excludedReason = "non-working day";
+    } else if (exception?.allDayUnavailable) {
+      excludedReason = "all-day unavailable";
+    } else if (exception?.unavailableSlots?.includes(timeSlot)) {
+      excludedReason = "unavailable slot";
+    } else if (bookedDoctorIds.has(doctorId)) {
+      excludedReason = "already booked appointment";
+    }
 
-    return true;
+    if (debugAvailability) {
+      // Doctor account IDs can be phone numbers.
+      const safeDoctorId = /^\+?\d{7,15}$/.test(doctorId) ? `***${doctorId.slice(-4)}` : doctorId;
+      logAvailability("doctor-check", date, timeSlot, {
+        doctorId: safeDoctorId,
+        doctorName: doctor.name ?? null,
+        dayName,
+        defaultWorkingDays: doctor.defaultWorkingDays ?? null,
+        defaultWorkingHours: doctor.defaultWorkingHours ?? null,
+        availabilityRecordFound: Boolean(exception),
+        allDayUnavailable: exception?.allDayUnavailable ?? null,
+        unavailableSlots: exception?.unavailableSlots ?? null,
+        excludedReason,
+      });
+    }
+
+    return excludedReason === null;
   });
 }
+
+// Internal doctor IDs can be phone numbers. Keep them out of the directory.
+function bookingId(doctor) {
+  return createHmac("sha256", process.env.JWT_SECRET)
+    .update("appointment-doctor:" + doctor._id).digest("hex");
+}
+
+function matchesDoctor(doctor, id) {
+  return String(doctor._id) === id || bookingId(doctor) === id;
+}
+
+exports.listDoctors = async (req, res) => {
+  try {
+    await family.account(req);
+    const doctors = await getActiveDoctors();
+    return res.json({ doctors: doctors.map(d => ({ id: bookingId(d), name: d.name })) });
+  } catch (error) {
+    return res.status(error.status || 500).json({ message: "Unable to load doctors" });
+  }
+};
 
 exports.bookAppointment = async (req, res) => {
   try {
@@ -100,6 +160,11 @@ exports.bookAppointment = async (req, res) => {
       });
     }
 
+    const selected = req.body.doctorId != null && availableDoctors.find(d => matchesDoctor(d, req.body.doctorId));
+    if (req.body.doctorId != null && !selected) {
+      return res.status(400).json({ message: "Selected doctor is unavailable for this slot" });
+    }
+
     const duplicateForUser = await Appointment.findOne({
       userId: user._id.toString(),
       ...family.scope(member.id),
@@ -121,12 +186,17 @@ exports.bookAppointment = async (req, res) => {
       userPhone: user._id.toString(),
       date,
       timeSlot,
+      ...(selected ? {
+        doctorId: String(selected._id),
+        doctorName: selected.name,
+        assignedAt: new Date(),
+      } : {}),
       status: "pending",
     });
 
     return res.status(201).json({
       message: "Appointment booked successfully!",
-      appointment,
+      appointment: selected ? { ...appointment.toObject(), doctorId: req.body.doctorId } : appointment,
     });
   } catch (error) {
     if ([400, 401, 403, 404].includes(error.status)) return res.status(error.status).json({ message: error.message });
@@ -167,7 +237,16 @@ exports.getBookedSlots = async (req, res) => {
         status: { $in: BLOCKED_STATUSES },
       });
 
-      const remainingCapacity = Math.max(availableDoctors.length - unassignedBookings, 0);
+      const capacity = Math.max(availableDoctors.length - unassignedBookings, 0);
+      const remainingCapacity = req.query.doctorId == null ? capacity :
+        Number(capacity > 0 && availableDoctors.some(d => matchesDoctor(d, req.query.doctorId)));
+      if (debugAvailability) {
+        logAvailability("slot-capacity", date, slot, {
+          availableDoctors: availableDoctors.length,
+          unassignedBookings,
+          remainingCapacity,
+        });
+      }
       availability[slot] = remainingCapacity;
 
       if (remainingCapacity === 0) bookedSlots.push(slot);

@@ -23,6 +23,7 @@ const userSchema = new mongoose.Schema(
     weight: Number,
     height: { value: Number },
     alternativePhoneNumber: { type: String, unique: true, sparse: true },
+    contactPhoneNumber: String, // Optional contact information, separate from OTP identity.
     email: {
       type: String,
       lowercase: true,

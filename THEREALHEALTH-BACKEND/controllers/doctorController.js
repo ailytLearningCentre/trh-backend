@@ -1,4 +1,5 @@
 const User = require("../models/User");
+const AssignedPlan = require("../models/AssignedWellnessPlan");
 const Appointment = require("../models/Appointment");
 const Consultation = require("../models/Consultation");
 const DoctorAvailability = require("../models/DoctorAvailability");
@@ -207,7 +208,9 @@ exports.deleteAvailability = async (req, res) => {
 
 exports.getAppointments = async (req, res) => {
   try {
-    const doctorId = getDoctorId(req);
+    const doctor = await getDoctor(req);
+    if (!doctor) return res.status(403).json({ message: "Doctor account required" });
+    const doctorId = doctor._id.toString();
     const appointments = await Appointment.find({ doctorId }).sort({ date: 1, timeSlot: 1 });
     return res.status(200).json({ appointments });
   } catch (error) {
@@ -217,7 +220,9 @@ exports.getAppointments = async (req, res) => {
 
 exports.getPatients = async (req, res) => {
   try {
-    const doctorId = getDoctorId(req);
+    const doctor = await getDoctor(req);
+    if (!doctor) return res.status(403).json({ message: "Doctor account required" });
+    const doctorId = doctor._id.toString();
     const appointments = await Appointment.find({ doctorId }).select(
       "userId userName userPhone date timeSlot status"
     );
@@ -231,11 +236,25 @@ exports.getPatients = async (req, res) => {
 
     const patientIds = [...latestByPatient.keys()];
     const users = await User.find({ _id: { $in: patientIds } }).select(
-      "_id name age gender weight height healthConditions"
+      "_id name age gender weight height healthConditions profileImage"
     );
+
+    // The patient list represents accounts, not their family beneficiaries.
+    const plans = await AssignedPlan.find({
+      userId: { $in: patientIds },
+      assignedBy: doctorId,
+      familyMemberId: { $in: ["self", null] },
+      status: "active",
+      $or: [{ endDate: null }, { endDate: { $gte: new Date() } }],
+    }).select("userId programName status").sort({ assignedAt: -1 });
+    const activeByUser = new Map();
+    for (const { userId, programName, status } of plans) {
+      if (!activeByUser.has(userId)) activeByUser.set(userId, { programName, status });
+    }
 
     const patients = users.map((user) => ({
       ...user.toObject(),
+      activePlan: activeByUser.get(String(user._id)) || null,
       latestAppointment: latestByPatient.get(user._id.toString()) || null,
     }));
 
@@ -291,7 +310,9 @@ exports.submitConsultationNotes = async (req, res) => {
 
 exports.getNotifications = async (req, res) => {
   try {
-    const doctorId = getDoctorId(req);
+    const doctor = await getDoctor(req);
+    if (!doctor) return res.status(403).json({ message: "Doctor account required" });
+    const doctorId = doctor._id.toString();
     const notifications = await DoctorNotification.find({ doctorId }).sort({ createdAt: -1 });
     return res.status(200).json({ notifications });
   } catch (error) {
@@ -301,7 +322,9 @@ exports.getNotifications = async (req, res) => {
 
 exports.markNotificationRead = async (req, res) => {
   try {
-    const doctorId = getDoctorId(req);
+    const doctor = await getDoctor(req);
+    if (!doctor) return res.status(403).json({ message: "Doctor account required" });
+    const doctorId = doctor._id.toString();
     const notification = await DoctorNotification.findOneAndUpdate(
       { _id: req.params.notificationId, doctorId },
       { isRead: true },

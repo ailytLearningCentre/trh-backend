@@ -2,6 +2,7 @@ const express = require("express");
 const router = express.Router();
 const { authenticateUser } = require("../middlewares/authMiddleware");
 const doctorController = require("../controllers/doctorController");
+const wellness = require("../controllers/doctorWellnessController");
 
 router.get("/dashboard", authenticateUser, doctorController.getDashboard);
 router.get("/profile", authenticateUser, doctorController.getProfile);
@@ -17,6 +18,10 @@ router.delete(
 
 router.get("/appointments", authenticateUser, doctorController.getAppointments);
 router.get("/patients", authenticateUser, doctorController.getPatients);
+router.get("/wellness-plans", authenticateUser, wellness.queue);
+router.get("/patients/:patientId/wellness", authenticateUser, wellness.list);
+router.get("/patients/:patientId/wellness/:purchaseId", authenticateUser, wellness.get);
+router.put("/patients/:patientId/wellness/:purchaseId", authenticateUser, wellness.save);
 router.put(
   "/appointments/:appointmentId/notes",
   authenticateUser,

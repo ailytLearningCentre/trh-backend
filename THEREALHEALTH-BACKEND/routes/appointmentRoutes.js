@@ -7,6 +7,7 @@ const {
 const appointmentController = require("../controllers/appointmentController");
 const adminController = require("../controllers/adminController");
 
+router.get("/doctors", authenticateUser, appointmentController.listDoctors);
 router.post("/book", authenticateUser, appointmentController.bookAppointment);
 router.post("/cancel", authenticateUser, appointmentController.cancelAppointment);
 router.get("/booked-slots", authenticateUser, appointmentController.getBookedSlots);

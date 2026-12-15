@@ -47,6 +47,23 @@ const schema = new mongoose.Schema(
       default: '',
     },
 
+    healthConcern: String,
+    personalisedGoal: String,
+    doctorNotes: String,
+    planInstructions: String,
+    precautions: String,
+    followUpNotes: String,
+    lifestyleGuidance: {
+      activity: String,
+      walking: String,
+      yoga: String,
+      hydration: String,
+      sleep: String,
+      stressManagement: String,
+      routine: String,
+    },
+    draft: mongoose.Schema.Types.Mixed,
+
     currentWeek: {
       type: Number,
       default: 1,

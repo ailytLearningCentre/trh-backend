@@ -194,7 +194,8 @@ exports.createUser = async (req, res) => {
   }
 
   try {
-    const user = new User(req.body);
+    // Public creation cannot assign privileges or claim a Google subject.
+    const user = new User({ ...req.body, role: "user", googleId: undefined });
     await user.save();
     res.status(201).json({ message: "User created successfully", user });
   } catch (error) {
